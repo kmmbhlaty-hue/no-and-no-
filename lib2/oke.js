@@ -1,18 +1,20 @@
-const config = require("@adiwajshing/baileys");
-const fs = require('node:fs');
+const config = require("@whiskeysockets/baileys");
+const fs = require("node:fs");
 const PhoneNumber = require("awesome-phonenumber");
-const axios = require('axios');
-const mime = require('mime-types');
-const Jimp = require('jimp');
-const path = require('path');
+const axios = require("axios");
+const mime = require("mime-types");
+const Jimp = require("jimp");
+const path = require("path");
 const FileType = require("file-type");
 
-module.exports = (connection, store)  => {
-	global.ephemeral = { 
-		ephemeralExpiration: config.WA_DEFAULT_EPHEMERAL
-		}
+module.exports = (connection, store) => {
+  global.ephemeral = {
+    ephemeralExpiration: config.WA_DEFAULT_EPHEMERAL,
+  };
+  const ephemeral = global.ephemeral;
+
   let sock = config.makeWASocket(connection);
- 
+
   sock.decodeJid = (jid) => {
     if (!jid) return jid;
     if (/:\d+@/gi.test(jid)) {
@@ -23,131 +25,165 @@ module.exports = (connection, store)  => {
       );
     } else return jid;
   };
-sock.sendButtonMessage = async (jid, array, quoted, json = {}, options = {}) => {
+
+  sock.sendButtonMessage = async (jid, array, quoted, json = {}, options = {}) => {
     const result = [];
 
     for (const data of array) {
-    if (data.type === "reply") {
-        for(const pair of data.value) {
-            result.push({
-                name: "quick_reply",
-                buttonParamsJson: JSON.stringify({
-                    display_text: pair[0],
-                    id: pair[1],
-                }),
-            });
-         }
-        } else if (data.type === "url") {
-         for (const pair of data.value) { 
-        result.push({
-          name: "cta_url",
-          buttonParamsJson: JSON.stringify({
-          display_text: pair[0],
-          url: pair[1],
-          merBott_url: pair[1],
-             }),
+      if (data.type === "reply") {
+        for (const pair of data.value) {
+          result.push({
+            name: "quick_reply",
+            buttonParamsJson: JSON.stringify({
+              display_text: pair[0],
+              id: pair[1],
+            }),
           });
-         }
-        } else if (data.type === "copy") {
-        for(const pair of data.value) {
-            result.push({
-                name: "cta_copy",
-                buttonParamsJson: JSON.stringify({
-                    display_text: pair[0],
-                    copy_code: pair[1],
-                }),
-            });
-         }
-       } else if (data.type === "list") {
+        }
+      } else if (data.type === "url") {
+        for (const pair of data.value) {
+          result.push({
+            name: "cta_url",
+            buttonParamsJson: JSON.stringify({
+              display_text: pair[0],
+              url: pair[1],
+              merBott_url: pair[1],
+            }),
+          });
+        }
+      } else if (data.type === "copy") {
+        for (const pair of data.value) {
+          result.push({
+            name: "cta_copy",
+            buttonParamsJson: JSON.stringify({
+              display_text: pair[0],
+              copy_code: pair[1],
+            }),
+          });
+        }
+      } else if (data.type === "list") {
         let transformedData = data.value.map((item) => ({
-        ...(item.headers ? {
-            title: item.headers
-        } : {}),
-        rows: item.rows.map((row) => ({
+          ...(item.headers ? { title: item.headers } : {}),
+          rows: item.rows.map((row) => ({
             header: row.headers,
             title: row.title,
             description: row.body,
             id: row.command,
-        })),
-    }));
+          })),
+        }));
 
-    let sections = transformedData;
-    const listMessage = {
-        title: data.title,
-        sections,
-    };
-      result.push({
-        name: "single_select",
-        buttonParamsJson: JSON.stringify(listMessage),
+        const listMessage = {
+          title: data.title,
+          sections: transformedData,
+        };
+
+        result.push({
+          name: "single_select",
+          buttonParamsJson: JSON.stringify(listMessage),
         });
-       }
+      }
     }
 
     let msg;
     if (json.url) {
-        let file = await sock.getFile(json.url);
-        let mime = file.mime.split("/")[0];
-        let mediaMessage = await config.prepareWAMessageMedia({
-            ...(mime === "image" ? { image: file.data } : 
-               mime === "video" ? { video: file.data } : 
-               { document: file.data, mimetype: file.mime, fileName: json.filename || "AkiraaBot." + extension(file.mime) }),
-        }, { upload: sock.waUploadToServer });
+      let file = await sock.getFile(json.url);
+      let mediaType = (file.mime || "application/octet-stream").split("/")[0];
+      let ext = mime.extension(file.mime) || "bin";
+      let mediaMessage = await config.prepareWAMessageMedia(
+        {
+          ...(mediaType === "image"
+            ? { image: file.data }
+            : mediaType === "video"
+              ? { video: file.data }
+              : {
+                  document: file.data,
+                  mimetype: file.mime,
+                  fileName: json.filename || `AkiraaBot.${ext}`,
+                }),
+        },
+        { upload: sock.waUploadToServer }
+      );
 
-        msg = config.generateWAMessageFromContent(
-            jid, {
-                viewOnceMessage: {
-                    message: {
-                        messageContextInfo: { deviceListMetadata: {}, deviceListMetadataVersion: 2 },
-                        interactiveMessage: config.proto.Message.InteractiveMessage.create({
-                            body: config.proto.Message.InteractiveMessage.Body.create({ text: json.body }),
-                            footer: config.proto.Message.InteractiveMessage.Footer.create({ text: json.footer }),
-                            header: config.proto.Message.InteractiveMessage.Header.create({
-                                hasMediaAttachment: true,
-                                ...mediaMessage
-                            }),
-                            nativeFlowMessage: config.proto.Message.InteractiveMessage.NativeFlowMessage.create({
-                                buttons: result,
-                            }),
-                            ...options
-                        }),
-                    },
-                },
-            }, {
-                userJid: sock.user.jid,
-                quoted,
-                upload: sock.waUploadToServer,
-                ...ephemeral,
-            }
-        );
+      msg = config.generateWAMessageFromContent(
+        jid,
+        {
+          viewOnceMessage: {
+            message: {
+              messageContextInfo: {
+                deviceListMetadata: {},
+                deviceListMetadataVersion: 2,
+              },
+              interactiveMessage: config.proto.Message.InteractiveMessage.create({
+                body: config.proto.Message.InteractiveMessage.Body.create({
+                  text: json.body || "",
+                }),
+                footer: config.proto.Message.InteractiveMessage.Footer.create({
+                  text: json.footer || "",
+                }),
+                header: config.proto.Message.InteractiveMessage.Header.create({
+                  hasMediaAttachment: true,
+                  ...mediaMessage,
+                }),
+                nativeFlowMessage:
+                  config.proto.Message.InteractiveMessage.NativeFlowMessage.create({
+                    buttons: result,
+                  }),
+                ...options,
+              }),
+            },
+          },
+        },
+        {
+          userJid: sock.user?.jid || sock.user?.id,
+          quoted,
+          upload: sock.waUploadToServer,
+          ...ephemeral,
+        }
+      );
     } else {
-        msg = config.generateWAMessageFromContent(
-            jid, {
-                viewOnceMessage: {
-                    message: {
-                        messageContextInfo: { deviceListMetadata: {}, deviceListMetadataVersion: 2 },
-                        interactiveMessage: config.proto.Message.InteractiveMessage.create({
-                            body: config.proto.Message.InteractiveMessage.Body.create({ text: json.body }),
-                            footer: config.proto.Message.InteractiveMessage.Footer.create({ text: json.footer }),
-                            header: config.proto.Message.InteractiveMessage.Header.create({ hasMediaAttachment: false }),
-                            nativeFlowMessage: config.proto.Message.InteractiveMessage.NativeFlowMessage.create({
-                                buttons: result.length > 0 ? result : [{ text: "" }],
-                            }),
-                            ...options
-                        }),
-                    },
-                },
-            }, {
-                userJid: sock.user.jid,
-                quoted,
-                upload: sock.waUploadToServer,
-                ...ephemeral,
-            }
-        );
+      msg = config.generateWAMessageFromContent(
+        jid,
+        {
+          viewOnceMessage: {
+            message: {
+              messageContextInfo: {
+                deviceListMetadata: {},
+                deviceListMetadataVersion: 2,
+              },
+              interactiveMessage: config.proto.Message.InteractiveMessage.create({
+                body: config.proto.Message.InteractiveMessage.Body.create({
+                  text: json.body || "",
+                }),
+                footer: config.proto.Message.InteractiveMessage.Footer.create({
+                  text: json.footer || "",
+                }),
+                header: config.proto.Message.InteractiveMessage.Header.create({
+                  hasMediaAttachment: false,
+                }),
+                nativeFlowMessage:
+                  config.proto.Message.InteractiveMessage.NativeFlowMessage.create({
+                    buttons: result.length > 0 ? result : [{ text: "" }],
+                  }),
+                ...options,
+              }),
+            },
+          },
+        },
+        {
+          userJid: sock.user?.jid || sock.user?.id,
+          quoted,
+          upload: sock.waUploadToServer,
+          ...ephemeral,
+        }
+      );
     }
 
-    await sock.relayMessage(msg.key.remoteJid, msg.message, { messageId: msg.key.id });
+    await sock.relayMessage(msg.key.remoteJid, msg.message, {
+      messageId: msg.key.id,
+    });
     return msg;
-};
+  };
+
   sock.appendTextMessage = async (m, text, chatUpdate) => {
     let messages = await config.generateWAMessage(
       m.cht,
@@ -159,7 +195,7 @@ sock.sendButtonMessage = async (jid, array, quoted, json = {}, options = {}) => 
         userJid: sock.user.id,
         quoted: m.quoted,
         ...ephemeral,
-      },
+      }
     );
     messages.key.fromMe = config.areJidsSameUser(m.sender, sock.user.id);
     messages.key.id = m.key.id;
@@ -172,10 +208,10 @@ sock.sendButtonMessage = async (jid, array, quoted, json = {}, options = {}) => 
     };
     sock.ev.emit("messages.upsert", msg);
     return m;
-  }
-  
-   sock.delay = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
-  
+  };
+
+  sock.delay = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+
   sock.getFile = async (PATH) => {
     let res, filename;
     const data = Buffer.isBuffer(PATH)
@@ -183,38 +219,46 @@ sock.sendButtonMessage = async (jid, array, quoted, json = {}, options = {}) => 
       : /^data:.*?\/.*?;base64,/i.test(PATH)
         ? Buffer.from(PATH.split`,`[1], "base64")
         : /^https?:\/\//.test(PATH)
-          ? (res = (await axios.get(PATH, { responseType: "arraybuffer" })))
+          ? (res = await axios.get(PATH, { responseType: "arraybuffer" }))
           : fs.existsSync(PATH)
             ? ((filename = PATH), fs.readFileSync(PATH))
             : typeof PATH === "string"
               ? PATH
               : Buffer.alloc(0);
-    if (!Buffer.isBuffer(data.data || data)) throw new TypeError("Result is not a buffer");
-    const type = res ? {
-      mime: res.headers["content-type"], 
-      ext: mime.extension(res.headers["content-type"]),
-    } : (await FileType.fromBuffer(data)) || {
-    mime: "application/bin",
-    ext: ".bin"
+
+    const rawBuffer = res ? res.data : data;
+    if (!Buffer.isBuffer(rawBuffer)) {
+      throw new TypeError("Result is not a buffer");
     }
+
+    const contentType = res?.headers?.["content-type"];
+    const type = res
+      ? {
+          mime: contentType,
+          ext: mime.extension(contentType) || "bin",
+        }
+      : (await FileType.fromBuffer(rawBuffer)) || {
+          mime: "application/octet-stream",
+          ext: "bin",
+        };
 
     return {
       filename,
       ...type,
-      data: data.data ? data.data : data,
+      data: rawBuffer,
       deleteFile() {
         return filename && fs.promises.unlink(filename);
       },
     };
- }
-   
-  sock.sendContact = async (jid, data, quoted, options) => {
+  };
+
+  sock.sendContact = async (jid, data, quoted, options = {}) => {
     if (!Array.isArray(data[0]) && typeof data[0] === "string") data = [data];
     let contacts = [];
     for (let [number, name] of data) {
       number = number.replace(/[^0-9]/g, "");
       let njid = number + "@s.whatsapp.net";
-      let biz = (await sock.getBusinessProfile(njid).catch((_) => null)) || {};
+      let biz = (await sock.getBusinessProfile(njid).catch(() => null)) || {};
       let vcard = `
 BEGIN:VCARD
 VERSION:3.0
@@ -226,7 +270,7 @@ item1.X-ABLabel:Ponsel${
           ? `
 item2.EMAIL;type=INTERNET:${(biz.email || "").replace(/\n/g, "\\n")}
 item2.X-ABLabel:Email
-PHOTO;BASE64:${((await sock.getFile(await sock.profilePictureUrl(njid)).catch((_) => ({}))) || {}).number?.toString("base64")}
+PHOTO;BASE64:${((await sock.getFile(await sock.profilePictureUrl(njid)).catch(() => ({}))) || {}).number?.toString("base64") || ""}
 X-WA-BIZ-DESCRIPTION:${(biz.description || "").replace(/\n/g, "\\n")}
 X-WA-BIZ-NAME:${name.replace(/\n/g, "\\n")}
 `
@@ -248,95 +292,128 @@ END:VCARD
           displayName:
             (contacts.length >= 2
               ? `${contacts.length} kontak`
-              : contacts[0].displayName) || null,
+              : contacts[0]?.displayName) || null,
           contacts,
         },
       },
       {
-        quoted: quoted,   
+        quoted: quoted,
         ...options,
         ...ephemeral,
-      },
+      }
     );
-    enumerable: true;
-  }
-sock.sendFile = async (jid, media, filename = null, caption = null, quoted = null, options = {}) => {
-  let buffer;
-  let mimeType;
-  let ext;
-  let data = await sock.getFile(media);
-    buffer = data.data; 
-    mimeType = data.mime || 'application/octet-stream'; 
-    ext = data.ext || ".tmp"
-let isSticker = false
-    if (data.ext === "webp") return isSticker = true
- if (options && options.useDocument) {
-    return sock.sendMessage(jid, {
-      document: buffer,
-      fileName: filename || "file." + ext,
-      caption: caption,
-      mimetype: mimeType,
-      ...options
-    }, {
-      quoted: quoted,
-      ...global.ephemeral
-    });
-  } else if (/image/.test(mimeType) && !isSticker) {
-    return sock.sendMessage(jid, {
-      image: buffer,
-      mimetype: mimeType,
-      caption: caption,
-      ...options
-    }, {
-      quoted: quoted, 
-      ...global.ephemeral
-    });
-  } else if (/video/.test(mimeType)) {
-    return sock.sendMessage(jid, {
-      video: buffer,
-      mimetype: mimeType,
-      caption: caption,
-      ...options
-    }, {
-      quoted: quoted, 
-      ...global.ephemeral
-    });
-  } else if (/audio/.test(mimeType)) {
-    return sock.sendMessage(jid, {
-      audio: buffer,
-      ...options
-    }, {
-      quoted: quoted, 
-      ...global.ephemeral
-    });
-  } else {
-    return sock.sendMessage(jid, {
-      document: buffer,
-      fileName: filename || "file." + ext,
-      mimetype: mimeType,
-      caption: caption,
-      ...options
-    }, {
-      quoted: quoted, 
-      ...global.ephemeral
-     });
+  };
+
+  sock.sendFile = async (
+    jid,
+    media,
+    filename = null,
+    caption = null,
+    quoted = null,
+    options = {}
+  ) => {
+    const fileData = await sock.getFile(media);
+    const buffer = fileData.data;
+    const mimeType = fileData.mime || "application/octet-stream";
+    const ext = fileData.ext || "bin";
+    const isSticker = ext === "webp";
+
+    if (options && options.useDocument) {
+      return sock.sendMessage(
+        jid,
+        {
+          document: buffer,
+          fileName: filename || `file.${ext}`,
+          caption: caption,
+          mimetype: mimeType,
+          ...options,
+        },
+        {
+          quoted: quoted,
+          ...ephemeral,
+        }
+      );
+    } else if (/image/.test(mimeType) && !isSticker) {
+      return sock.sendMessage(
+        jid,
+        {
+          image: buffer,
+          mimetype: mimeType,
+          caption: caption,
+          ...options,
+        },
+        {
+          quoted: quoted,
+          ...ephemeral,
+        }
+      );
+    } else if (/video/.test(mimeType)) {
+      return sock.sendMessage(
+        jid,
+        {
+          video: buffer,
+          mimetype: mimeType,
+          caption: caption,
+          ...options,
+        },
+        {
+          quoted: quoted,
+          ...ephemeral,
+        }
+      );
+    } else if (/audio/.test(mimeType)) {
+      return sock.sendMessage(
+        jid,
+        {
+          audio: buffer,
+          ...options,
+        },
+        {
+          quoted: quoted,
+          ...ephemeral,
+        }
+      );
+    } else {
+      return sock.sendMessage(
+        jid,
+        {
+          document: buffer,
+          fileName: filename || `file.${ext}`,
+          caption: caption,
+          mimetype: mimeType,
+          ...options,
+        },
+        {
+          quoted: quoted,
+          ...ephemeral,
+        }
+      );
     }
-  }
+  };
+
   sock.resize = async (image, width, height) => {
-    let oyy = await Jimp.read(image);
-    let kiyomasa = await oyy
-      .resize(width, height)
-      .getBufferAsync(Jimp.MIME_JPEG);
-    return kiyomasa;
-  }
+    const img = await Jimp.read(image);
+    if (typeof img.resize === "function") {
+      try {
+        img.resize({ w: width, h: height });
+        if (typeof img.getBuffer === "function") {
+          return await img.getBuffer("image/jpeg");
+        }
+      } catch {
+        return await img.resize(width, height).getBufferAsync(Jimp.MIME_JPEG);
+      }
+    }
+    return image;
+  };
+
   sock.cMod = (
     jid,
     message,
     text = "",
     sender = sock.user.jid,
-    options = {},
+    options = {}
   ) => {
-    let copy = message
+    let copy = message;
     delete copy.message.messageContextInfo;
     delete copy.message.senderKeyDistributionMessage;
     let mtype = Object.keys(copy.message)?.[0];
@@ -363,13 +440,14 @@ let isSticker = false
     copy.key.remoteJid = jid;
     copy.key.fromMe = config.areJidsSameUser(sender, sock.user.id) || false;
     return config.proto.WebMessageInfo.fromObject(copy);
-  }
+  };
+
   sock.copyNForward = async (
     jid,
     message,
     forwardingScore = true,
     quoted,
-    options = {},
+    options = {}
   ) => {
     let m = config.generateForwardMessageContent(message, !!forwardingScore);
     let mtype = Object.keys(m)[0];
@@ -390,8 +468,8 @@ let isSticker = false
     });
     return m;
   };
-  
- sock.downloadM = async (m, type, saveToFile) => {
+
+  sock.downloadM = async (m, type, saveToFile) => {
     if (!m || !(m.url || m.directPath)) return Buffer.alloc(0);
     const stream = await config.downloadContentFromMessage(m, type);
     let buffer = Buffer.from([]);
@@ -401,13 +479,13 @@ let isSticker = false
     if (saveToFile) var { filename } = await sock.getFile(buffer, true);
     return saveToFile && fs.existsSync(filename) ? filename : buffer;
   };
-  
+
   sock.parseMention = (text = "") => {
     return [...text.matchAll(/@([0-9]{5,16}|0)/g)].map(
-      (v) => v[1] + "@s.whatsapp.net",
+      (v) => v[1] + "@s.whatsapp.net"
     );
-  }
-  
+  };
+
   sock.setBio = async (status) => {
     return await sock.query({
       tag: "iq",
@@ -424,18 +502,16 @@ let isSticker = false
         },
       ],
     });
-    // <iq to="s.whatsapp.net" type="set" xmlns="status" id="21168.6213-69"><status>"Hai, saya menggunakan WhatsApp"</status></iq>
   };
-  
+
   sock.serializeM = (m) => {
     return require("./serialize")(m, sock, store);
   };
-  
+
   Object.defineProperty(sock, "name", {
     value: "WASocket",
     configurable: true,
   });
-  
+
   return sock;
- }   
-      
+};
