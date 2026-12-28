@@ -37,7 +37,7 @@
     "https-proxy-agent": "^7.0.4",
     "node-upload-images": "^1.0.1",
     "human-readable": "^0.2.1",
-    "jimp": "^0.16.1",
+    "jimp": "^1.6.0",
     "js-confuser": "^1.7.3",
     "libphonenumber-js": "^1.10.56",
     "lodash": "^4.17.21",
