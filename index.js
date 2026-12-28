@@ -620,27 +620,30 @@ async function XeonBotIncStart() {
         auth: state,
         logger: pino({ level: 'silent' }),
         version: version || [2, 3000, 1030817285],
+        browser: Browsers.ubuntu('Chrome'),
         printQRInTerminal: false,
     }, store);
 
     if (!XeonBotInc.authState.creds.registered) {
-        let phoneNumber = (process.env.WA_PHONE || "").replace(/[^0-9]/g, '');
+        let phoneNumber = (process.env.WA_PHONE || global.currentPhone || "").replace(/[^0-9]/g, '');
         if (!phoneNumber && process.stdin.isTTY) {
             const input = await question('Enter your phone number with country code without space and plus sign :\n');
             phoneNumber = input.replace(/[^0-9]/g, '');
         }
-        if (phoneNumber) {
+        if (phoneNumber && phoneNumber !== "200000000000") {
             setTimeout(async () => {
                 try {
-                    let code = await XeonBotInc.requestPairingCode(phoneNumber);
-                    code = code?.match(/.{1,4}/g)?.join("-") || code;
-                    console.log(`Code :`, code);
+                    if (!XeonBotInc.authState.creds.registered) {
+                        let code = await XeonBotInc.requestPairingCode(phoneNumber);
+                        code = code?.match(/.{1,4}/g)?.join("-") || code;
+                        console.log(`Code (${phoneNumber}) :`, code);
+                    }
                 } catch (err) {
                     console.error("⚠️ Pairing code error:", err.message);
                 }
             }, 5000);
         } else {
-            console.log("⚠️ WhatsApp not registered and no WA_PHONE provided in non-interactive mode.");
+            console.log("⚠️ Set a valid WA_PHONE in Railway Variables (without + or spaces).");
         }
     }
 
