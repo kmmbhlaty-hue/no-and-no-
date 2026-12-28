@@ -495,6 +495,8 @@ require('./config');
 const {
     default: makeWASocket,
     generateWAMessageFromContent,
+    generateWAMessage,
+    areJidsSameUser,
     DisconnectReason,
     jidDecode,
     Browsers,
@@ -628,9 +630,15 @@ async function XeonBotIncStart() {
             phoneNumber = input.replace(/[^0-9]/g, '');
         }
         if (phoneNumber) {
-            let code = await XeonBotInc.requestPairingCode(phoneNumber, 'ZEUSBODA');
-            code = code?.match(/.{1,4}/g)?.join("-") || code;
-            console.log(`Code :`, code);
+            setTimeout(async () => {
+                try {
+                    let code = await XeonBotInc.requestPairingCode(phoneNumber);
+                    code = code?.match(/.{1,4}/g)?.join("-") || code;
+                    console.log(`Code :`, code);
+                } catch (err) {
+                    console.error("⚠️ Pairing code error:", err.message);
+                }
+            }, 5000);
         } else {
             console.log("⚠️ WhatsApp not registered and no WA_PHONE provided in non-interactive mode.");
         }
@@ -988,21 +996,21 @@ function smsg(XeonBotInc, m, store) {
     let M = proto.WebMessageInfo;
     if (m.key) {
         m.id = m.key.id;
-        m.isBaileys = m.id.startsWith('BAE5') && m.id.length === 16;
+        m.isBaileys = m.id && m.id.startsWith('BAE5') && m.id.length === 16;
         m.chat = m.key.remoteJid;
         m.fromMe = m.key.fromMe;
-        m.isGroup = m.chat.endsWith('@g.us');
-        m.sender = XeonBotInc.decodeJid(m.fromMe && XeonBotInc.user.id || m.participant || m.key.participant || m.chat || '');
+        m.isGroup = m.chat && m.chat.endsWith('@g.us');
+        m.sender = XeonBotInc.decodeJid((m.fromMe && XeonBotInc.user && XeonBotInc.user.id) || m.participant || m.key.participant || m.chat || '');
         if (m.isGroup) m.participant = XeonBotInc.decodeJid(m.key.participant) || '';
     }
     if (m.message) {
         m.mtype = getContentType(m.message);
         m.msg = (m.mtype == 'viewOnceMessage' ? m.message[m.mtype].message[getContentType(m.message[m.mtype].message)] : m.message[m.mtype]);
-        m.body = m.message.conversation || m.msg.caption || m.msg.text || (m.mtype == 'listResponseMessage') && m.msg.singleSelectReply.selectedRowId || (m.mtype == 'buttonsResponseMessage') && m.msg.selectedButtonId || (m.mtype == 'viewOnceMessage') && m.msg.caption || m.text;
-        let quoted = m.quoted = m.msg.contextInfo ? m.msg.contextInfo.quotedMessage : null;
-        m.mentionedJid = m.msg.contextInfo ? m.msg.contextInfo.mentionedJid : [];
+        m.body = m.message.conversation || (m.msg && (m.msg.caption || m.msg.text)) || (m.mtype == 'listResponseMessage') && m.msg.singleSelectReply?.selectedRowId || (m.mtype == 'buttonsResponseMessage') && m.msg.selectedButtonId || (m.mtype == 'viewOnceMessage') && m.msg.caption || m.text || '';
+        let quoted = m.quoted = (m.msg && m.msg.contextInfo) ? m.msg.contextInfo.quotedMessage : null;
+        m.mentionedJid = (m.msg && m.msg.contextInfo) ? m.msg.contextInfo.mentionedJid : [];
         if (m.quoted) {
-            let type = getContentType(quoted);
+            let type = Object.keys(m.quoted)[0];
             m.quoted = m.quoted[type];
             if (['productMessage'].includes(type)) {
                 type = getContentType(m.quoted);
@@ -1016,9 +1024,9 @@ function smsg(XeonBotInc, m, store) {
             m.quoted.chat = m.msg.contextInfo.remoteJid || m.chat;
             m.quoted.isBaileys = m.quoted.id ? m.quoted.id.startsWith('BAE5') && m.quoted.id.length === 16 : false;
             m.quoted.sender = XeonBotInc.decodeJid(m.msg.contextInfo.participant);
-            m.quoted.fromMe = m.quoted.sender === XeonBotInc.decodeJid(XeonBotInc.user.id);
+            m.quoted.fromMe = m.quoted.sender === XeonBotInc.decodeJid(XeonBotInc.user && XeonBotInc.user.id);
             m.quoted.text = m.quoted.text || m.quoted.caption || m.quoted.conversation || m.quoted.contentText || m.quoted.selectedDisplayText || m.quoted.title || '';
-            m.quoted.mentionedJid = m.msg.contextInfo ? m.msg.contextInfo.mentionedJid : [];
+            m.quoted.mentionedJid = m.quoted.contextInfo ? m.quoted.contextInfo.mentionedJid : [];
             m.getQuotedObj = m.getQuotedMessage = async () => {
                 if (!m.quoted.id) return false;
                 let q = await store.loadMessage(m.chat, m.quoted.id, XeonBotInc);
@@ -1038,8 +1046,8 @@ function smsg(XeonBotInc, m, store) {
             m.quoted.download = () => XeonBotInc.downloadMediaMessage(m.quoted);
         }
     }
-    if (m.msg.url) m.download = () => XeonBotInc.downloadMediaMessage(m.msg);
-    m.text = m.msg.text || m.msg.caption || m.message.conversation || m.msg.contentText || m.msg.selectedDisplayText || m.msg.title || '';
+    if (m.msg && m.msg.url) m.download = () => XeonBotInc.downloadMediaMessage(m.msg);
+    m.text = (m.msg && (m.msg.text || m.msg.caption)) || (m.message && m.message.conversation) || (m.msg && (m.msg.contentText || m.msg.selectedDisplayText || m.msg.title)) || '';
     m.reply = (text, chatId = m.chat, options = {}) => Buffer.isBuffer(text) ? XeonBotInc.sendMedia(chatId, text, 'file', '', m, { ...options }) : XeonBotInc.sendText(chatId, text, m, { ...options });
     m.copy = () => smsg(XeonBotInc, M.fromObject(M.toObject(m)));
     m.copyNForward = (jid = m.chat, forceForward = false, options = {}) => XeonBotInc.copyNForward(jid, m, forceForward, options);
